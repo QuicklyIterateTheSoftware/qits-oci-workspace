@@ -145,9 +145,13 @@ anchor is present, the hook:
 3. Waits up to 3 s for 127.0.0.1:3128 to accept (bash's `/dev/tcp`). If it never does, it logs
    one stderr line and exports nothing. The loop keeps trying in the background.
 4. Exports `QITS_EGRESS_PROXY=127.0.0.1:3128`, `HTTPS_PROXY`/`https_proxy`/`HTTP_PROXY`/`http_proxy`
-   `=http://127.0.0.1:3128`, `NO_PROXY`/`no_proxy` (loopback, `.qits.<domain>`,
-   `host.docker.internal`, `100.96.0.1` and the private ranges), `NODE_USE_ENV_PROXY=1`, and
-   appends the JVM's proxy properties to `JDK_JAVA_OPTIONS`.
+   `=http://127.0.0.1:3128`, `NO_PROXY`/`no_proxy` (loopback, the apex `qits.<domain>`, the
+   suffix `.qits.<domain>`, `host.docker.internal`, `100.96.0.1` and the private ranges),
+   `NODE_USE_ENV_PROXY=1`, and appends the JVM's proxy properties to `JDK_JAVA_OPTIONS`, whose
+   `http.nonProxyHosts` likewise names both `qits.<domain>` and `*.qits.<domain>`. The apex is
+   listed on its own because Chromium and the JVM read `.qits.<domain>` as subdomains only (curl
+   does not), so without it a browser reached the landing app through the proxy and failed with
+   `ERR_TUNNEL_CONNECTION_FAILED` (qits-2943).
 
 It exports nothing unless the proxy is really there, because a proxy variable that names a dead
 listener cuts the container off from everything outside it. `QITS_EGRESS=off` is the creator's kill
