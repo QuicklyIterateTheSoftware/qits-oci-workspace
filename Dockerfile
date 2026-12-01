@@ -400,6 +400,41 @@ RUN chmod 0644 /etc/qits/maven-settings-token.xml /etc/profile.d/qits-workspace.
          [ "$(grep -c '<httpHeaders>' /etc/qits/maven-settings-token.xml)" = 2 ]; \
        fi
 
+# The same settings for the language server (qits-2962). jdt.ls resolves dependencies through its
+# embedded m2e, which never reads MAVEN_ARGS, so the profile above never reached it: it dialled both
+# hosts with no credential and got 401. `jdtls` on PATH becomes a launcher that hands m2e the token
+# settings as its global settings, through a plugin customization, whenever QITS_TOKEN is set; the
+# launcher's header has the reasoning, including why no settings.xml path in the image or in HOME
+# could do this. `mvn` and `./mvnw` are untouched and keep getting the file once, via MAVEN_ARGS.
+# The jdtls layer above still installs its symlink; it is repointed here rather than there so a
+# change to this launcher does not re-download jdtls and rebuild every layer after it.
+COPY qits-jdtls-plugin-customization.ini /etc/qits/jdtls-plugin-customization.ini
+COPY qits-jdtls.sh /usr/local/libexec/qits/jdtls
+RUN chmod 0644 /etc/qits/jdtls-plugin-customization.ini \
+    && chmod 0755 /usr/local/libexec/qits/jdtls \
+    && ln -sfn /usr/local/libexec/qits/jdtls /usr/local/bin/jdtls \
+    && sh -n /usr/local/bin/jdtls \
+    && grep -qxF 'org.eclipse.m2e.core/eclipse.m2.globalSettingsFile=/etc/qits/maven-settings-token.xml' \
+         /etc/qits/jdtls-plugin-customization.ini \
+    # Run the real python launcher end to end against a stub java that prints the JVM's arguments:
+    # with QITS_TOKEN the customization must reach the JVM...
+    && printf '%s\n' '#!/bin/sh' \
+         'if [ "$1" = -version ]; then echo "openjdk version \"25\""; else printf "%s\n" "$@"; fi' \
+         > /tmp/stub-java \
+    && chmod 0755 /tmp/stub-java \
+    && out=$(QITS_TOKEN=t /usr/local/bin/jdtls --java-executable=/tmp/stub-java) \
+    && { printf '%s\n' "$out" | grep -qxF -- '-Declipse.pluginCustomization=/etc/qits/jdtls-plugin-customization.ini' \
+         || { echo "jdtls: QITS_TOKEN did not hand m2e the token settings" >&2; exit 1; }; } \
+    # ...and without it, a commissioned client pair included, nothing may (the profile's rule), while
+    # the launcher still starts the server.
+    && out=$(env -u QITS_TOKEN QITS_COMMISSIONED_CLIENT_ID=i QITS_COMMISSIONED_CLIENT_SECRET=s \
+         /usr/local/bin/jdtls --java-executable=/tmp/stub-java) \
+    && { printf '%s\n' "$out" | grep -qxF -- '-jar' \
+         || { echo "jdtls: the launcher did not start the server without QITS_TOKEN" >&2; exit 1; }; } \
+    && { ! printf '%s\n' "$out" | grep -q pluginCustomization \
+         || { echo "jdtls: settings were applied without QITS_TOKEN" >&2; exit 1; }; } \
+    && rm -f /tmp/stub-java
+
 # npm's registries, which the environment cannot fully carry. `npm_config_@qits:registry` is npm's
 # only spelling for the scope and is neither a POSIX env name (qits-containers refuses it,
 # deliberately) nor something a shell can export — so it is injected per-invocation by a shim ahead

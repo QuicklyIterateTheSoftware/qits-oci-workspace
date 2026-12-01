@@ -125,6 +125,17 @@ Maven stays on stock Maven Central. A caller that already passes its own `-s`/`-
 either way. The profile derives the two mirror URLs from `QITS_DOMAIN` and exports them for the
 settings file to read; nothing injects them.
 
+The language server gets the same settings by a different route, because jdt.ls resolves through its
+embedded m2e, which never reads `MAVEN_ARGS` (qits-2962). `jdtls` on `PATH` is
+`/usr/local/libexec/qits/jdtls`, a launcher in front of `/opt/jdtls/bin/jdtls`. With `QITS_TOKEN` set
+it starts the server with `-Declipse.pluginCustomization=/etc/qits/jdtls-plugin-customization.ini`,
+which makes `/etc/qits/maven-settings-token.xml` m2e's global settings. Without `QITS_TOKEN` it adds
+nothing. m2e reads no `conf/settings.xml`, and its user settings default to `~/.m2/settings.xml` under
+`HOME`, which is `/workspace` in a project agent container, so an image-level path is the only one it
+can be given. A client that sends `java.configuration.maven.*Settings`, or a user `settings.xml`,
+still layers over these settings. `mvn` and `./mvnw` are unaffected and still get the file once,
+through `MAVEN_ARGS`.
+
 ### The egress init hook — `/etc/qits/init.d/50-egress.sh`
 
 Epic qits-2525: agents reach outside resources only through qits-egress. `qits-trust-init`, the
