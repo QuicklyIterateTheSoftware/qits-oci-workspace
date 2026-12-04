@@ -1,7 +1,7 @@
 # The qits workspace toolchain base image, published as `qits/workspace-base`.
 #
 # It carries what a workspace container needs to work on a checkout: git and a shell toolchain,
-# JDK 25, Go 1.25, node + pnpm, python, a pinned Playwright Chromium with a pinned font stack, the
+# JDK 25, Go 1.27, node + pnpm, python, a pinned Playwright Chromium with a pinned font stack, the
 # coding agent CLIs (Claude Code, Kimi Code), a browser MCP server the agent drives
 # (`qits-browser-mcp`), language servers (jdtls, typescript-language-server, gopls), and sqlc.
 #
@@ -319,12 +319,12 @@ RUN mkdir -p /opt/jdtls \
     && test -f /opt/jdtls/bin/jdtls \
     && ln -s /opt/jdtls/bin/jdtls /usr/local/bin/jdtls
 
-# Go and gopls (qits-3104, epic qits-3101), so agents can build and navigate Go repositories.
+# Go and gopls (qits-3104, qits-3163, epic qits-3101), so agents can build and navigate Go repositories.
 # gopls-lsp from the same marketplace wires up `gopls` the way the plugins above wire up theirs.
 #
 # Go comes from go.dev's release tarball, pinned by version AND by sha256 per architecture, so a
 # changed or truncated download fails the build. gopls is built with that Go at a pinned version:
-# v0.21.x is the last line that builds on Go 1.25 (v0.22 needs 1.26). Both dial the open internet,
+# gopls v0.24 needs Go 1.27, so move gopls with Go: its go.mod names the Go it needs. Both dial the open internet,
 # like the Temurin and jdtls layers: the build has no platform credential (see the qits CLI layer).
 # To move Go, change GO_VERSION and both sums from https://go.dev/dl/?mode=json&include=all.
 #
@@ -340,10 +340,10 @@ RUN mkdir -p /opt/jdtls \
 # sqlc (qits-3131, owner ruling 2026-12-04): a Go service on Postgres generates its data layer on
 # pgx from SQL files with it, so an agent regenerates what CI checks. Same version as ci-slot: the
 # static release binary from GitHub, pinned by version and sha256 per architecture.
-ARG GO_VERSION=1.25.14
-ARG GO_SHA256_AMD64=a21ae5633a269bcd7e90cf767e48225633795e99d831742cbf3397064fee7712
-ARG GO_SHA256_ARM64=9bf234ea70ffec9347fdf6b22ce4add51717d3386a38a441e8c8743fceb5eaee
-ARG GOPLS_VERSION=v0.21.1
+ARG GO_VERSION=1.27.4
+ARG GO_SHA256_AMD64=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+ARG GO_SHA256_ARM64=3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92
+ARG GOPLS_VERSION=v0.24.0
 ARG SQLC_VERSION=1.31.1
 ARG SQLC_SHA256_AMD64=497ae4fcdfa64c5b0c311ffe4c2bd991e43991e82e5367792ed78bc2dca27354
 ARG SQLC_SHA256_ARM64=b7cae247740d0c51a1e657479e5b2d21e6fef428f596682a01bc55bf4ab8a23d
