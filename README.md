@@ -3,8 +3,9 @@
 The workspace toolchain base image, published as **`qits/workspace-base`**.
 
 It holds the tools a workspace container needs to work on a checkout: git and a shell toolchain,
-JDK 25, node + pnpm, python, a pinned Playwright Chromium with a pinned font stack, the coding agent
-CLIs (Claude Code, Kimi Code), language servers (jdtls, typescript-language-server), and the docker
+JDK 25, Go 1.25, node + pnpm, python, a pinned Playwright Chromium with a pinned font stack, the
+coding agent CLIs (Claude Code, Kimi Code), language servers (jdtls, typescript-language-server,
+gopls), and the docker
 **client**. Every package is commented in the `Dockerfile` with the reason it is there. Read that
 before changing anything.
 
@@ -135,6 +136,13 @@ nothing. m2e reads no `conf/settings.xml`, and its user settings default to `~/.
 can be given. A client that sends `java.configuration.maven.*Settings`, or a user `settings.xml`,
 still layers over these settings. `mvn` and `./mvnw` are unaffected and still get the file once,
 through `MAVEN_ARGS`.
+
+### Go
+
+`go`, `gofmt` and `gopls` are on `PATH` in `/usr/local/bin`. The module cache is `GOPATH=/caches/go`
+and the build cache `GOCACHE=/caches/go-build`, both writable by any uid and not under `HOME`.
+`GOTOOLCHAIN=local`: a `go.mod` that asks for a newer Go fails instead of downloading one. Modules
+still come from proxy.golang.org; routing them through qits-mirror is qits-3105.
 
 ### The egress init hook — `/etc/qits/init.d/50-egress.sh`
 

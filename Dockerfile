@@ -1,9 +1,9 @@
 # The qits workspace toolchain base image, published as `qits/workspace-base`.
 #
 # It carries what a workspace container needs to work on a checkout: git and a shell toolchain,
-# JDK 25, node + pnpm, python, a pinned Playwright Chromium with a pinned font stack, the coding
-# agent CLIs (Claude Code, Kimi Code), a browser MCP server the agent drives (`qits-browser-mcp`),
-# and language servers (jdtls, typescript-language-server).
+# JDK 25, Go 1.25, node + pnpm, python, a pinned Playwright Chromium with a pinned font stack, the
+# coding agent CLIs (Claude Code, Kimi Code), a browser MCP server the agent drives
+# (`qits-browser-mcp`), and language servers (jdtls, typescript-language-server, gopls).
 #
 # It carries NO daemon binary and no entrypoint. It is a base, not a runnable workspace.
 # `qits-workspace-daemon`'s `docker/Dockerfile.workspace` layers the daemon on top of this image and
@@ -318,6 +318,49 @@ RUN mkdir -p /opt/jdtls \
     && rm -f /tmp/jdtls.tar.gz \
     && test -f /opt/jdtls/bin/jdtls \
     && ln -s /opt/jdtls/bin/jdtls /usr/local/bin/jdtls
+
+# Go and gopls (qits-3104, epic qits-3101), so agents can build and navigate Go repositories.
+# gopls-lsp from the same marketplace wires up `gopls` the way the plugins above wire up theirs.
+#
+# Go comes from go.dev's release tarball, pinned by version AND by sha256 per architecture, so a
+# changed or truncated download fails the build. gopls is built with that Go at a pinned version:
+# v0.21.x is the last line that builds on Go 1.25 (v0.22 needs 1.26). Both dial the open internet,
+# like the Temurin and jdtls layers: the build has no platform credential (see the qits CLI layer).
+# To move Go, change GO_VERSION and both sums from https://go.dev/dl/?mode=json&include=all.
+#
+# go, gofmt and gopls are symlinked into /usr/local/bin, not added to PATH by ENV: the daemon runs
+# every command as `bash -lc`, and Debian's /etc/profile resets PATH in a login shell.
+#
+# GOPATH (the module cache) and GOCACHE (the build cache) sit at fixed, world-writable paths beside
+# the other build caches. Not under HOME: agent launches set HOME to /claude-home, a volume every
+# container on the estate shares, and in a project agent container /workspace is the checkout.
+# GOTOOLCHAIN=local keeps the pinned Go: a go.mod that asks for a newer one fails loudly instead of
+# downloading a toolchain at run time.
+ARG GO_VERSION=1.25.14
+ARG GO_SHA256_AMD64=a21ae5633a269bcd7e90cf767e48225633795e99d831742cbf3397064fee7712
+ARG GO_SHA256_ARM64=9bf234ea70ffec9347fdf6b22ce4add51717d3386a38a441e8c8743fceb5eaee
+ARG GOPLS_VERSION=v0.21.1
+ENV GOPATH=/caches/go \
+    GOCACHE=/caches/go-build \
+    GOTOOLCHAIN=local
+RUN arch="$(dpkg --print-architecture)" \
+    && case "$arch" in \
+         amd64) sum="${GO_SHA256_AMD64}" ;; \
+         arm64) sum="${GO_SHA256_ARM64}" ;; \
+         *) echo "go: no pinned sha256 for architecture $arch" >&2; exit 1 ;; \
+       esac \
+    && curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${arch}.tar.gz" -o /tmp/go.tar.gz \
+    && echo "${sum}  /tmp/go.tar.gz" | sha256sum -c - \
+    && tar -xz --no-same-owner -C /usr/local -f /tmp/go.tar.gz \
+    && rm -f /tmp/go.tar.gz \
+    && ln -s /usr/local/go/bin/go /usr/local/bin/go \
+    && ln -s /usr/local/go/bin/gofmt /usr/local/bin/gofmt \
+    && [ "$(go env GOVERSION)" = "go${GO_VERSION}" ] \
+    && GOBIN=/usr/local/bin go install "golang.org/x/tools/gopls@${GOPLS_VERSION}" \
+    && gopls version | grep -qF "golang.org/x/tools/gopls ${GOPLS_VERSION}" \
+    # Drop the caches the gopls build filled, then leave both empty and writable for any uid.
+    && rm -rf "${GOPATH}" "${GOCACHE}" \
+    && install -d -m 1777 "${GOPATH}" "${GOCACHE}"
 
 # Mount point for the shared credential volume (qits.workspace.claude-volume, default
 # qits_shared_dot_claude). Agent launches set HOME here so `claude` reads the operator's one-time
