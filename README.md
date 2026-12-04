@@ -139,7 +139,8 @@ through `MAVEN_ARGS`.
 
 ### Go
 
-`go`, `gofmt` and `gopls` are on `PATH` in `/usr/local/bin`. The module cache is `GOPATH=/caches/go`
+`go`, `gofmt`, `gopls` and `sqlc` are on `PATH` in `/usr/local/bin`. `sqlc` (1.31.1, the same as
+ci-slot) generates the data layer of a Go service on Postgres (qits-3131). The module cache is `GOPATH=/caches/go`
 and the build cache `GOCACHE=/caches/go-build`, both writable by any uid and not under `HOME`.
 `GOTOOLCHAIN=local`: a `go.mod` that asks for a newer Go fails instead of downloading one. Modules
 still come from proxy.golang.org; routing them through qits-mirror is qits-3105.

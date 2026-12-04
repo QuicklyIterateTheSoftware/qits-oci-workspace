@@ -3,7 +3,7 @@
 # It carries what a workspace container needs to work on a checkout: git and a shell toolchain,
 # JDK 25, Go 1.25, node + pnpm, python, a pinned Playwright Chromium with a pinned font stack, the
 # coding agent CLIs (Claude Code, Kimi Code), a browser MCP server the agent drives
-# (`qits-browser-mcp`), and language servers (jdtls, typescript-language-server, gopls).
+# (`qits-browser-mcp`), language servers (jdtls, typescript-language-server, gopls), and sqlc.
 #
 # It carries NO daemon binary and no entrypoint. It is a base, not a runnable workspace.
 # `qits-workspace-daemon`'s `docker/Dockerfile.workspace` layers the daemon on top of this image and
@@ -336,17 +336,24 @@ RUN mkdir -p /opt/jdtls \
 # container on the estate shares, and in a project agent container /workspace is the checkout.
 # GOTOOLCHAIN=local keeps the pinned Go: a go.mod that asks for a newer one fails loudly instead of
 # downloading a toolchain at run time.
+#
+# sqlc (qits-3131, owner ruling 2026-12-04): a Go service on Postgres generates its data layer on
+# pgx from SQL files with it, so an agent regenerates what CI checks. Same version as ci-slot: the
+# static release binary from GitHub, pinned by version and sha256 per architecture.
 ARG GO_VERSION=1.25.14
 ARG GO_SHA256_AMD64=a21ae5633a269bcd7e90cf767e48225633795e99d831742cbf3397064fee7712
 ARG GO_SHA256_ARM64=9bf234ea70ffec9347fdf6b22ce4add51717d3386a38a441e8c8743fceb5eaee
 ARG GOPLS_VERSION=v0.21.1
+ARG SQLC_VERSION=1.31.1
+ARG SQLC_SHA256_AMD64=497ae4fcdfa64c5b0c311ffe4c2bd991e43991e82e5367792ed78bc2dca27354
+ARG SQLC_SHA256_ARM64=b7cae247740d0c51a1e657479e5b2d21e6fef428f596682a01bc55bf4ab8a23d
 ENV GOPATH=/caches/go \
     GOCACHE=/caches/go-build \
     GOTOOLCHAIN=local
 RUN arch="$(dpkg --print-architecture)" \
     && case "$arch" in \
-         amd64) sum="${GO_SHA256_AMD64}" ;; \
-         arm64) sum="${GO_SHA256_ARM64}" ;; \
+         amd64) sum="${GO_SHA256_AMD64}"; sqlc_sum="${SQLC_SHA256_AMD64}" ;; \
+         arm64) sum="${GO_SHA256_ARM64}"; sqlc_sum="${SQLC_SHA256_ARM64}" ;; \
          *) echo "go: no pinned sha256 for architecture $arch" >&2; exit 1 ;; \
        esac \
     && curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${arch}.tar.gz" -o /tmp/go.tar.gz \
@@ -358,6 +365,14 @@ RUN arch="$(dpkg --print-architecture)" \
     && [ "$(go env GOVERSION)" = "go${GO_VERSION}" ] \
     && GOBIN=/usr/local/bin go install "golang.org/x/tools/gopls@${GOPLS_VERSION}" \
     && gopls version | grep -qF "golang.org/x/tools/gopls ${GOPLS_VERSION}" \
+    && curl -fsSL "https://github.com/sqlc-dev/sqlc/releases/download/v${SQLC_VERSION}/sqlc_${SQLC_VERSION}_linux_${arch}.tar.gz" \
+         -o /tmp/sqlc.tar.gz \
+    && echo "${sqlc_sum}  /tmp/sqlc.tar.gz" | sha256sum -c - \
+    && install -d /opt/sqlc \
+    && tar -xz --no-same-owner -C /opt/sqlc -f /tmp/sqlc.tar.gz sqlc \
+    && rm -f /tmp/sqlc.tar.gz \
+    && ln -s /opt/sqlc/sqlc /usr/local/bin/sqlc \
+    && [ "$(sqlc version)" = "v${SQLC_VERSION}" ] \
     # Drop the caches the gopls build filled, then leave both empty and writable for any uid.
     && rm -rf "${GOPATH}" "${GOCACHE}" \
     && install -d -m 1777 "${GOPATH}" "${GOCACHE}"
